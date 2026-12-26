@@ -248,6 +248,34 @@ export function playedRounds(rounds) {
     .sort((a, b) => b.id - a.id);
 }
 
+/** The newest round of a list (largest id), with or without strokes. Null for an empty list. */
+export function newestRound(rounds) {
+  let best = null;
+  for (const r of Array.isArray(rounds) ? rounds : []) {
+    if (!r || !isNum(Number(r.id))) continue;
+    if (best === null || Number(r.id) > Number(best.id)) best = r;
+  }
+  return best;
+}
+
+export const ROUND_ON_MS = 6 * HOUR_MS;
+
+/**
+ * Rule 4.3 (contract D5): a round is ON when the newest round has `done` false, at least one
+ * of its holes without strokes, and STARTED less than six hours ago. The start is the round's
+ * `id` (unix seconds). Exactly six hours is not on. `updated_at` plays no part: it moves at
+ * every sync, so an old unfinished round would look "on" for hours after any sync.
+ */
+export function roundIsOn(rounds, nowMs) {
+  const r = newestRound(rounds);
+  if (!r || !isNum(nowMs)) return false;
+  if (r.done === true || r.done === 1) return false;
+  const startedMs = Number(r.id) * 1000;
+  if (nowMs - startedMs >= ROUND_ON_MS) return false;
+  const stats = roundStats(r);
+  return stats.played < stats.holes;
+}
+
 // ---------- training ----------
 
 /** One row of table coach → counts that add up. "noSide" are misses marked without a side. */
@@ -279,9 +307,15 @@ export function tempoRatio(backMs, downMs) {
   return backMs / downMs;
 }
 
+/** Hand speed in km/h from the stored value (tenths of km/h). -1, null or anything else = none. */
+export function handSpeedKmh(raw) {
+  return isNum(raw) && raw >= 0 ? raw / 10 : null;
+}
+
 /**
- * Rows of table swings ([club, back ms, down ms, peak deg/s, hand speed 0.1 km/h | null, 3D code]),
+ * Rows of table swings ([club, back ms, down ms, peak deg/s, hand speed 0.1 km/h or -1, 3D code]),
  * oldest first as stored. Rows without a usable tempo are left out.
+ * speed is km/h, or null when the watch had none (-1, or null in older rows).
  */
 export function swingList(rows) {
   const out = [];
@@ -289,7 +323,7 @@ export function swingList(rows) {
     if (!Array.isArray(row)) continue;
     const ratio = tempoRatio(row[1], row[2]);
     if (ratio === null) continue;
-    out.push({ club: typeof row[0] === 'string' ? row[0] : '', back: row[1], down: row[2], ratio });
+    out.push({ club: typeof row[0] === 'string' ? row[0] : '', back: row[1], down: row[2], ratio, speed: handSpeedKmh(row[4]) });
   }
   return out;
 }
@@ -308,6 +342,52 @@ export function tempoSummary(list) {
     minRatio: sorted[0],
     maxRatio: sorted[sorted.length - 1],
   };
+}
+
+// ---------- the pairing code ----------
+
+// 12 characters from 23456789ABCDEFGHJKMNPQRSTVWXYZ (no 0, 1, I, L, O, U), shown as XXXX-XXXX-XXXX.
+export const CODE_PATTERN = /^[2-9A-HJKMNP-TV-Z]{12}$/;
+const CODE_SEPARATORS = /[\s\u2010-\u2015\u2212-]/g;   // spaces and every kind of dash
+const CODE_FIELD_MAX = 16;   // one group more than a code, so a too long code stays visible and is refused
+
+/**
+ * The 12 characters of a pairing code, or null when the text is not one.
+ * Normalising as in the contract: upper case, spaces and "-" removed (other dashes too,
+ * which only matters for pasted text).
+ */
+export function normalizeCode(text) {
+  if (typeof text !== 'string') return null;
+  const code = text.toUpperCase().replace(CODE_SEPARATORS, '');
+  return CODE_PATTERN.test(code) ? code : null;
+}
+
+/** "ABCDEFGHJKMN" → "ABCD-EFGH-JKMN" */
+export function formatCode(code) {
+  const chars = String(code ?? '');
+  const groups = [];
+  for (let i = 0; i < chars.length; i += 4) groups.push(chars.slice(i, i + 4));
+  return groups.join('-');
+}
+
+/**
+ * What the code field should hold after the user typed or pasted `raw` with the caret at
+ * `caret`: capitals, letters and digits only, in groups of four with hyphens between them.
+ * No hyphen is added after the last character, so that deleting backwards never gets stuck.
+ * Returns the text and where the caret belongs in it.
+ */
+export function formatCodeInput(raw, caret) {
+  const text = String(raw ?? '');
+  const at = isNum(caret) ? caret : text.length;
+  let kept = '';
+  let before = 0;
+  for (let i = 0; i < text.length && kept.length < CODE_FIELD_MAX; i += 1) {
+    const ch = text[i].toUpperCase();
+    if (ch.length !== 1 || !/[A-Z0-9]/.test(ch)) continue;
+    kept += ch;
+    if (i < at) before += 1;
+  }
+  return { text: formatCode(kept), caret: before === 0 ? 0 : before + Math.floor((before - 1) / 4) };
 }
 
 // ---------- formatting (Swedish) ----------

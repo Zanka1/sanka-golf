@@ -51,11 +51,15 @@ function madeRound(rnd, route, playedHoles) {
   return { shots: pad18(shots), putts: pad18(putts) };
 }
 
-function rounds(now, base) {
+function rounds(now, base, roundOn) {
   const rnd = generator(72);
   const iso = new Date(base).toISOString();
   // [route, days before now, hours offset, holes played or null for all, hand-made scores or null]
-  const plan = [
+  const going = [[1, 0, 1.8, 7, {
+    shots: pad18([6, 4, 5, 4, 3, 6, 3]),
+    putts: pad18([2, 2, 2, 1, 1, 3, 2]),
+  }]];
+  const plan = (roundOn ? going : []).concat([
     [0, 1, 4, null, {
       shots: [5, 6, 4, 3, 5, 5, 4, 3, 5, 6, 4, 5, 4, 4, 6, 3, 5, 4],
       putts: [2, 2, 1, 2, 2, 1, 3, 1, 2, 2, 1, 2, 2, 2, 2, 1, 2, 1],
@@ -68,7 +72,7 @@ function rounds(now, base) {
     [11, 58, 4, null, null],
     [1, 65, 2, null, null],
     [0, 72, 3, null, null],
-  ];
+  ]);
   return plan.map(([route, days, hours, played, fixed], i) => {
     const [name, pars] = ROUTES[route];
     const start = now - days * DAY - hours * HOUR;
@@ -145,7 +149,7 @@ function swings(base) {
     const back = Math.round(745 + slow + bell(rnd) * 85);
     const down = Math.round(248 + slow / 6 + bell(rnd) * 26);
     const peak = Math.round(700 + slow * 2 + bell(rnd) * 90);
-    const speed = rnd() < 0.8 ? Math.round(880 + slow * 2 + bell(rnd) * 90) : null;
+    const speed = rnd() < 0.8 ? Math.round(880 + slow * 2 + bell(rnd) * 90) : -1;
     return [club, back, down, peak, speed, 0];
   });
   return [{ dev: DEV, rows, updated_at: new Date(base).toISOString() }];
@@ -162,7 +166,7 @@ function ingestLog(base) {
     watch_t: Math.floor(base / 1000) - 40 + i,
     bytes: sizes[i],
     received_at: new Date(base - (kinds.length - 1 - i) * 2000).toISOString(),
-  }));
+  })).reverse();   // newest first, as sanka-read answers
 }
 
 /**
@@ -170,6 +174,7 @@ function ingestLog(base) {
  * variant 'normal'  synced two hours ago
  *         'gammal'  synced four days ago (the amber state)
  *         'tom'     a watch is registered but has never synced (the empty states)
+ *         'rond'    a round is on: started 1 h 48 min ago, seven holes played, synced twelve minutes ago
  */
 export function demoModel(now = Date.now(), variant = 'normal') {
   const created = new Date(now - 80 * DAY).toISOString();
@@ -180,10 +185,11 @@ export function demoModel(now = Date.now(), variant = 'normal') {
     };
   }
   const stale = variant === 'gammal';
-  const base = now - (stale ? 4 * DAY + 3 * HOUR : 2 * HOUR + 7 * 60 * 1000);
+  const roundOn = variant === 'rond';
+  const base = now - (stale ? 4 * DAY + 3 * HOUR : roundOn ? 12 * 60 * 1000 : 2 * HOUR + 7 * 60 * 1000);
   return {
     devices: [{ dev: DEV, name: 'Approach S72', created_at: created, last_seen: new Date(base).toISOString() }],
-    rounds: rounds(stale ? now - 4 * DAY : now, base),
+    rounds: rounds(stale ? now - 4 * DAY : now, base, roundOn),
     club_lengths: clubLengths(base),
     coach: coach(base),
     swings: swings(base),

@@ -9,6 +9,17 @@
   font-stretch: 62% 125%;
   font-style: normal;
   font-display: swap;
+  unicode-range: U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308-309, U+323, U+2009, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF;
+}
+/* The rest of Archivo's signs (arrows among them); fetched only when a page uses one. */
+@font-face {
+  font-family: "Archivo";
+  src: url("fonts/archivo-extra-wdth-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+2D8-2D9, U+2DB, U+302, U+306-307, U+30A-30C, U+30F, U+311-313, U+31B, U+324, U+326-328, U+32E, U+331, U+335-338, U+394, U+3A9, U+3BC, U+3C0, U+2010-2011, U+2015, U+2017, U+2021, U+2030, U+203E, U+2052, U+2070, U+2074-2079, U+207F-2089, U+2099, U+2105, U+2116-2117, U+2126, U+212E, U+2190, U+2192, U+2194-2195, U+21A8, U+2202, U+2205-2206, U+220F, U+2211, U+2219-221A, U+221E-221F, U+2229, U+222B, U+2248, U+2260-2261, U+2264-2265, U+2302, U+2310, U+2320-2321, U+25CA, U+27E8-27E9, U+E0FF, U+EFFD, U+F000, U+FB01-FB02;
 }
 
 :root {
@@ -78,6 +89,10 @@ main:focus { outline: none; }
   border-bottom: 1px solid var(--line);
   color: var(--grey); font-size: 1rem;
 }
+/* "No contact, showing what was fetched at …": white text, amber mark. */
+.notice.is-trouble { padding-top: .55rem; padding-bottom: .6rem; border-bottom-color: var(--amber); color: var(--white); }
+.notice p { text-wrap: balance; }
+.notice.is-trouble .ico { color: var(--amber); margin-right: .4rem; }
 
 .top {
   display: grid; grid-template-columns: 2.75rem 1fr 2.75rem; align-items: center;
@@ -100,7 +115,7 @@ main {
   padding: .25rem var(--gutter) calc(var(--tabs-h) + 2.5rem + env(safe-area-inset-bottom));
   container: main / inline-size;
 }
-body[data-mode="login"] main, body[data-mode="start"] main { padding-bottom: 2rem; }
+body[data-mode="koppla"] main, body[data-mode="start"] main { padding-bottom: 2rem; }
 
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
@@ -116,7 +131,7 @@ body[data-mode="login"] main, body[data-mode="start"] main { padding-bottom: 2re
   font-size: max(16px, min(1rem, 4.6vw)); font-weight: 600; font-stretch: 78%; line-height: 1.2; white-space: nowrap;
 }
 .tabs svg { width: 1.75rem; height: 1.75rem; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.tabs svg .fill, .login-mark .fill { fill: currentColor; }
+.tabs svg .fill { fill: currentColor; }
 .tabs a[data-tab="oversikt"], .tabs a[data-tab="mer"] { --tab: var(--white); }
 .tabs a[data-tab="ronder"] { --tab: var(--lime); }
 .tabs a[data-tab="klubbor"] { --tab: var(--amber); }
@@ -167,6 +182,12 @@ body[data-mode="login"] main, body[data-mode="start"] main { padding-bottom: 2re
 .block-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.75rem; }
 .block h2 { font-size: 1.5rem; font-weight: 750; font-stretch: 85%; line-height: 1.2; }
 .block > p { margin-top: .25rem; }
+
+/* Rule 4.3: what Klubbor and Träning show while a round is on. */
+.hold { padding: 16vh .25rem 0; text-align: center; }
+.hold-title { font-size: 2.25rem; font-weight: 760; font-stretch: 80%; line-height: 1.15; margin-bottom: .6rem; }
+.hold-text { color: var(--grey); text-wrap: balance; }
+.hold .btn { margin-top: 2rem; }
 
 .empty { padding: 22vh .5rem 0; text-align: center; }
 .empty-title { font-size: 1.75rem; font-weight: 750; font-stretch: 85%; line-height: 1.2; margin-bottom: .6rem; }
@@ -324,24 +345,34 @@ body[data-mode="login"] main, body[data-mode="start"] main { padding-bottom: 2re
 .row dt { color: var(--grey); font-size: 1rem; }
 .row dd { margin-left: auto; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
 
-/* ---------- Logga in ---------- */
+/* ---------- Koppla klockan ---------- */
 
-.login { display: flex; flex-direction: column; max-width: 24rem; margin: 0 auto; padding-top: 9vh; }
-.login-mark { width: 4.5rem; height: 4.5rem; margin: 0 0 1.25rem -.45rem; fill: none; stroke: var(--lime); color: var(--lime); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.login h2 { font-size: 2.5rem; font-weight: 760; font-stretch: 78%; line-height: 1.1; }
-.login > .quiet { font-size: 1.125rem; margin-top: .6rem; }
-.login label { display: block; margin-top: 1.75rem; color: var(--grey); font-size: 1rem; }
-.login input {
-  display: block; box-sizing: border-box; width: 100%; min-height: 3.25rem; padding: .5rem 0;
+.setup { display: flex; flex-direction: column; max-width: 24rem; margin: 0 auto; padding-top: 7vh; }
+.setup-mark { width: 4.5rem; height: 4.5rem; margin: 0 0 1.25rem -.45rem; fill: none; stroke: var(--lime); color: var(--lime); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.setup-mark .fill { fill: currentColor; }
+.setup h2 { font-size: 2.5rem; font-weight: 760; font-stretch: 78%; line-height: 1.1; }
+.setup > .quiet { font-size: 1.125rem; margin-top: .6rem; }
+.setup label { display: block; margin-top: 1.75rem; color: var(--grey); font-size: 1rem; }
+.setup input {
+  display: block; box-sizing: border-box; width: 100%; min-height: 3.5rem; padding: .5rem 0;
   border: 0; border-bottom: 2px solid var(--grey); border-radius: 0; background: #000; color: var(--white);
-  font: inherit; font-size: 1.375rem; font-weight: 550;
+  font: inherit; font-weight: 700; font-stretch: 88%;
+  /* XXXX-XXXX-XXXX must fit on one line on a 360 px phone, also with large text */
+  font-size: min(2rem, 8.6vw); letter-spacing: .07em; text-transform: uppercase; font-variant-numeric: tabular-nums;
 }
-.login input:focus { outline: none; border-bottom: 3px solid var(--lime); }
-.login input:-webkit-autofill { -webkit-text-fill-color: var(--white); box-shadow: 0 0 0 100rem #000 inset; caret-color: var(--white); }
-.login .code-input { font-size: 2.25rem; font-weight: 700; letter-spacing: .28em; font-variant-numeric: tabular-nums; }
+.setup input::placeholder { color: #6f6f6f; opacity: 1; }
+.setup input:focus { outline: none; border-bottom: 3px solid var(--lime); }
 .form-msg { margin-top: .8rem; color: var(--amber); font-size: 1rem; }
-.login .btn.primary { margin-top: 1.75rem; }
-.login .text-btn { align-self: flex-start; margin-top: .6rem; }
+.setup .btn.primary { margin-top: 1.75rem; }
+.setup .text-btn { align-self: flex-start; margin-top: .6rem; }
+
+/* ---------- Mer: the pairing ---------- */
+
+.paired { font-size: 1.25rem; font-weight: 650; line-height: 1.3; }
+.confirm { --action: var(--amber); margin-top: 1rem; padding: .9rem 0 .4rem; border-top: 1px solid var(--amber); border-bottom: 1px solid var(--amber); }
+.confirm .btn { margin: .9rem 1.25rem 0 0; }
+.rule { margin-top: .9rem; }
+#offline-line { margin-top: .9rem; }
 
 /* ---------- wider screens, landscape, motion ---------- */
 
@@ -363,7 +394,8 @@ body[data-mode="login"] main, body[data-mode="start"] main { padding-bottom: 2re
   .dial { width: min(100%, 21rem, 50dvh); }
   .empty { padding-top: 12vh; }
   .center { padding-top: 20vh; }
-  .login { padding-top: 2vh; }
+  .setup { padding-top: 1vh; }
+  .hold { padding-top: 6vh; }
 }
 
 @media (prefers-reduced-motion: reduce) {

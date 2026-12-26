@@ -1,13 +1,16 @@
 // Sanka Golf (phone) – service worker: the app's own files work offline.
 //
 // It only ever answers requests for the files listed in SHELL, on this origin.
-// Everything else – in particular every request to Supabase (data and login) –
-// goes straight to the network and is never stored here.
+// Everything else – in particular every request for data (sanka-read) – goes
+// straight to the network and is never stored here.
+//
+// Every path is relative to this file, so the site works at a domain root and in a
+// subfolder (GitHub Pages: https://<user>.github.io/sanka-golf/) alike.
 //
 // Online, the files are fetched fresh (so a new deploy shows up without any
 // version number to bump); the stored copy is used when the network fails or is slow.
 
-const CACHE = 'sanka-golf-shell-1';
+const CACHE = 'sanka-golf-shell-2';
 const WAIT_MS = 3500;
 
 const SHELL = [
@@ -17,10 +20,12 @@ const SHELL = [
   './app.js',
   './calc.js',
   './data.js',
+  './store.js',
   './demo.js',
   './config.js',
   './manifest.webmanifest',
   './fonts/archivo-latin-wdth-normal.woff2',
+  './fonts/archivo-extra-wdth-normal.woff2',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-192.png',
@@ -51,7 +56,7 @@ self.addEventListener('activate', (event) => {
 function shellKey(request) {
   if (request.method !== 'GET') return null;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return null;   // Supabase and anything else: not ours
+  if (url.origin !== self.location.origin) return null;   // the data address and anything else: not ours
   url.search = '';
   url.hash = '';
   if (SHELL_URLS.has(url.href)) return url.href;

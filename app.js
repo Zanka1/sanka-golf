@@ -1,18 +1,31 @@
-// Sanka Golf (phone) – pages and navigation. Calculations live in calc.js,
-// backend access in data.js, sample data in demo.js.
+// Sanka Golf (phone) – pages and navigation. Calculations live in calc.js, the one
+// request to the backend in data.js, what is kept on the phone in store.js, sample data
+// in demo.js.
 //
-// Rule 4.3 of golf: this app describes what the watch has recorded. It never
-// gives advice (no club suggestion, no "you tend to …"). Keep it that way.
+// Rule 4.3 of golf: this app describes what the watch has recorded. It never gives advice
+// (no club suggestion, no "you tend to …"), and while a round is on it holds back lengths
+// and training numbers unless the player asks for them. Keep it that way.
 
 import * as config from './config.js';
 import * as calc from './calc.js';
 import { demoModel } from './demo.js';
 import * as backend from './data.js';
+import * as store from './store.js';
 
-const APP_VERSION = '1.0';
+const APP_VERSION = '1.1';
 const REFRESH_AFTER_MS = 60 * 1000;
 const SWINGS_SHORT = 8;
-const SLOW_START_MS = 4000;
+
+const TEXT = {
+  pairHelp: 'På klockan: Mer \u2192 Hjälp \u2192 Telefon. Skriv koden som står där.',
+  malformed: 'Koden har tolv tecken. Bokstäverna I, L, O och U och siffrorna 0 och 1 finns inte i den.',
+  noBackend: 'Appen är inte kopplad till någon server än. Titta på exemplet så länge.',
+  preview: 'Det här är ett exempel på sidan. Här kopplas ingenting.',
+  roundOn: 'Längder och träning visas efter ronden (Regel\u00a04.3).',
+  showAnyway: 'Visa ändå \u2013 sällskapsrond',
+  rule: 'Appen är gjord för efter ronden. Under en rond som räknas får du enligt Regel\u00a04.3 inte använda '
+    + 'statistik eller råd som bygger på den pågående ronden. Fråga tävlingsledningen om du är osäker.',
+};
 
 const PAGES = {
   oversikt: { title: 'Sanka Golf', render: pageOverview },
@@ -23,19 +36,22 @@ const PAGES = {
 };
 
 const state = {
-  mode: 'start',          // 'start' | 'demo' | 'login' | 'app'
-  demo: null,             // which sample data: 'normal' | 'gammal' | 'tom' | 'qa'
+  mode: 'start',          // 'start' | 'demo' | 'koppla' | 'app'
+  demo: null,             // which sample data: 'normal' | 'gammal' | 'tom' | 'qa' | 'rond'
   configured: backend.isConfigured(config),
-  client: null,
-  session: null,
+  code: null,             // the pairing code (12 characters) while this phone is paired
   model: null,
   view: null,
+  fetchedAt: null,        // when the data on screen was fetched from the server (ms)
+  lastTry: null,          // when the app last asked the server (ms)
   loading: false,
-  error: null,            // { text, detail, kind }
-  loadedAt: null,
-  login: { step: 'email', email: '', busy: false, message: null },
+  trouble: null,          // { kind: 'offline' | 'unexpected', text, detail } – the last fetch failed
+  pairing: { value: '', busy: false, message: null, preview: false },
+  confirmUnpair: false,
+  showDuringRound: false, // "Visa ändå – sällskapsrond": kept in memory only, gone when the app is closed
+  offlineReady: false,    // this page is controlled by the service worker
+  swError: null,          // why the service worker could not be installed, if it could not
   allSwings: false,
-  resuming: false,
   lastRoute: '',
 };
 
@@ -88,7 +104,7 @@ function parseRoute() {
 function demoParam() {
   const p = new URLSearchParams(location.search).get('demo');
   if (p === null) return null;
-  return ['gammal', 'tom', 'qa', 'login'].includes(p) ? p : 'normal';
+  return ['gammal', 'tom', 'qa', 'rond', 'koppla'].includes(p) ? p : 'normal';
 }
 
 function setDemoParam(value) {
@@ -98,14 +114,14 @@ function setDemoParam(value) {
   history.replaceState(null, '', url);
 }
 
-// ---------- start, data, login ----------
+// ---------- start, pairing, data ----------
 
 async function start() {
   registerServiceWorker();
   window.addEventListener('hashchange', () => render());
   document.addEventListener('visibilitychange', onVisible);
-  window.addEventListener('online', () => { if (state.mode === 'app') retry(); });
-  $('refresh').addEventListener('click', () => retry());
+  window.addEventListener('online', () => { if (state.mode === 'app') load(); });
+  $('refresh').addEventListener('click', () => load());
   // Keep "för 2 timmar sedan" true while the app stays open (not while something in the page has focus).
   setInterval(() => {
     const busy = $('main').contains(document.activeElement);
@@ -113,8 +129,9 @@ async function start() {
   }, 60 * 1000);
 
   const demo = demoParam();
-  if (demo === 'login') {            // lets the login page be looked at without a backend
-    state.mode = 'login';
+  if (demo === 'koppla') {           // the pairing page, to look at without a backend
+    state.mode = 'koppla';
+    state.pairing.preview = true;
     render();
     return;
   }
@@ -122,90 +139,38 @@ async function start() {
     await enterDemo(demo || 'normal');
     return;
   }
-  await resume();
-}
 
-/** Finds the saved login (if any) and loads the data; otherwise shows the login page. */
-async function resume() {
-  if (state.resuming) return;
-  state.resuming = true;
-  state.error = null;
-  // A saved login that has run out is renewed over the network, and without network
-  // that can take half a minute to give up. Say what is going on instead of "Startar …".
-  const slow = setTimeout(() => {
-    state.mode = 'app';
-    state.error = { kind: 'offline', text: 'Ingen kontakt med servern än. Appen försöker fortfarande.', detail: '' };
+  const code = calc.normalizeCode(String(store.read('code') ?? ''));
+  if (!code) {
+    state.mode = 'koppla';
     render();
-  }, SLOW_START_MS);
-  try {
-    if (!state.client) {
-      state.client = await backend.connect(config);
-      state.client.auth.onAuthStateChange((event, session) => {
-        // Never call the client from inside this callback; just note the change.
-        setTimeout(() => onAuthChange(event, session), 0);
-      });
-    }
-    state.session = await backend.currentSession(state.client);
-    state.error = null;
-  } catch (err) {
-    const e = backend.describeError(err);
-    if (e.kind === 'offline') {
-      // No network is not the same as logged out: say so, and let the user try again.
-      clearTimeout(slow);
-      state.resuming = false;
-      state.mode = 'app';
-      state.error = e;
-      render();
-      return;
-    }
-    state.error = null;
-    state.login.message = e.text;
+    return;
   }
-  clearTimeout(slow);
-  state.resuming = false;
-  if (state.session) {
-    state.mode = 'app';
-    render();
-    await load();
-  } else {
-    state.mode = 'login';
-    render();
-  }
-}
-
-function retry() {
-  return state.session ? load() : resume();
-}
-
-function onAuthChange(event, session) {
-  if (event === 'SIGNED_OUT' && state.mode === 'app') {
-    state.session = null;
-    state.model = null;
-    state.view = null;
-    state.mode = 'login';
-    state.login = { step: 'email', email: '', busy: false, message: null };
-    render();
-  } else if (session) {
-    state.session = session;
-  }
+  // Paired: show what was fetched last time at once, then ask for fresh data.
+  state.code = code;
+  state.mode = 'app';
+  const saved = store.read('model');
+  if (saved && typeof saved === 'object' && isNum(saved.at) && saved.model) setModel(saved.model, saved.at);
+  render();
+  await load();
 }
 
 function onVisible() {
   if (document.visibilityState !== 'visible' || state.mode !== 'app' || state.loading) return;
-  if (!state.loadedAt || Date.now() - state.loadedAt > REFRESH_AFTER_MS) retry();
+  if (!state.lastTry || Date.now() - state.lastTry > REFRESH_AFTER_MS) load();
 }
 
-function setModel(model) {
+function setModel(model, fetchedAt) {
   state.model = calc.normalizeModel(model);
   const dev = calc.pickDevice(state.model, state.view && state.view.dev);
   state.view = dev ? calc.deviceView(state.model, dev) : null;
-  state.loadedAt = Date.now();
+  state.fetchedAt = fetchedAt;
 }
 
 async function enterDemo(variant) {
   state.mode = 'demo';
   state.demo = variant;
-  state.error = null;
+  state.trouble = null;
   let model = null;
   if (variant === 'qa') {
     try {
@@ -216,7 +181,7 @@ async function enterDemo(variant) {
       state.demo = 'normal';
     }
   }
-  setModel(model || demoModel(Date.now(), state.demo));
+  setModel(model || demoModel(Date.now(), state.demo), Date.now());
   render();
 }
 
@@ -225,111 +190,98 @@ function leaveDemo() {
   location.reload();
 }
 
+/** Asks the server for fresh data. On failure the data already on screen stays, with a line that says so. */
 async function load() {
   if (state.mode === 'demo') { render({ keepScroll: true }); return; }
-  if (state.mode !== 'app' || state.loading) return;
-  if (!state.client || !state.session) { await resume(); return; }
+  if (state.mode !== 'app' || state.loading || !state.code) return;
   state.loading = true;
   render({ keepScroll: true });
   try {
-    setModel(await backend.fetchModel(state.client));
-    state.error = null;
+    const { model } = await backend.fetchModel(config.READ_URL, state.code);
+    const at = Date.now();
+    setModel(model, at);
+    store.write('model', { at, model: state.model });
+    state.trouble = null;
   } catch (err) {
-    state.error = backend.describeError(err);
-    if (state.error.kind === 'session') {
+    const e = backend.describeError(err);
+    if (e.kind === 'bad-code') {
+      // The server no longer accepts this phone's code: stop showing data, ask for the code again.
       state.loading = false;
-      try { await backend.signOut(state.client); } catch (e) { /* already out */ }
-      state.mode = 'login';
-      state.login.message = state.error.text;
-      state.error = null;
-      render();
+      unpair(e.text);
       return;
     }
+    state.trouble = e;
   }
+  state.lastTry = Date.now();
   state.loading = false;
   render({ keepScroll: true });
 }
 
-async function onSendCode(event) {
-  event.preventDefault();
-  const email = String(new FormData(event.target).get('email') || '').trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    state.login.message = 'Skriv din e-postadress, till exempel namn@exempel.se.';
-    state.login.email = email;
-    render();
-    return;
+function onCodeInput(event) {
+  const field = event.target;
+  const f = calc.formatCodeInput(field.value, field.selectionStart ?? field.value.length);
+  if (f.text !== field.value) {
+    field.value = f.text;
+    try { field.setSelectionRange(f.caret, f.caret); } catch (err) { /* the caret stays at the end */ }
   }
-  state.login.email = email;
-  await sendCode();
+  state.pairing.value = f.text;
 }
 
-async function sendCode() {
-  if (!state.client) {
-    state.login.message = state.configured
-      ? 'Ingen kontakt med servern. Kontrollera nätet och försök igen.'
-      : 'Appen är inte kopplad till någon server än, så det går inte att logga in. Titta på exemplet så länge.';
+async function onPair(event) {
+  event.preventDefault();
+  const P = state.pairing;
+  const field = $('code');
+  P.value = calc.formatCodeInput(field ? field.value : P.value).text;
+  const code = calc.normalizeCode(P.value);
+  if (!code) {
+    P.message = TEXT.malformed;
     render();
-    if (state.configured) tryConnect();
     return;
   }
-  state.login.busy = true;
-  state.login.message = null;
+  if (P.preview || !state.configured) {
+    P.message = P.preview ? TEXT.preview : TEXT.noBackend;
+    render();
+    return;
+  }
+  P.busy = true;
+  P.message = null;
   render();
   try {
-    await backend.sendCode(state.client, state.login.email, config.ALLOW_SIGNUP);
-    state.login.step = 'code';
-  } catch (err) {
-    state.login.message = backend.describeError(err).text;
-  }
-  state.login.busy = false;
-  render();
-}
-
-async function tryConnect() {
-  try { state.client = await backend.connect(config); } catch (err) { /* stays null; the message is already shown */ }
-}
-
-async function onVerify(event) {
-  event.preventDefault();
-  const token = String(new FormData(event.target).get('code') || '').replace(/\D/g, '');
-  if (token.length < 6) {
-    state.login.message = 'Koden har minst sex siffror.';
-    render();
-    return;
-  }
-  if (!state.client) {
-    state.login.message = 'Ingen kontakt med servern. Kontrollera nätet och försök igen.';
-    render();
-    return;
-  }
-  state.login.busy = true;
-  state.login.message = null;
-  render();
-  try {
-    const session = await backend.verifyCode(state.client, state.login.email, token);
-    if (!session) throw new Error('otp_expired');
-    state.session = session;
+    const { model } = await backend.fetchModel(config.READ_URL, code);
+    const at = Date.now();
+    state.code = code;
+    store.write('code', code);
+    setModel(model, at);
+    store.write('model', { at, model: state.model });
+    state.trouble = null;
+    state.lastTry = at;
     state.mode = 'app';
-    state.login = { step: 'email', email: '', busy: false, message: null };
-    location.hash = '#/oversikt';
+    state.pairing = { value: '', busy: false, message: null, preview: false };
+    if (location.hash !== '#/oversikt') history.replaceState(null, '', '#/oversikt');
     render();
-    await load();
     return;
   } catch (err) {
-    state.login.message = backend.describeError(err).text;
+    P.message = backend.describeError(err).text;
   }
-  state.login.busy = false;
+  P.busy = false;
   render();
 }
 
-async function onSignOut() {
-  try { await backend.signOut(state.client); } catch (err) { /* the session is dropped below anyway */ }
-  state.session = null;
+/** Forgets the code and everything else the app has stored on this phone, and shows the pairing page. */
+function unpair(message = null) {
+  store.clearAll();
+  state.code = null;
   state.model = null;
   state.view = null;
-  state.error = null;
-  state.mode = 'login';
-  state.login = { step: 'email', email: '', busy: false, message: null };
+  state.fetchedAt = null;
+  state.lastTry = null;
+  state.trouble = null;
+  state.confirmUnpair = false;
+  state.showDuringRound = false;
+  state.allSwings = false;
+  state.mode = 'koppla';
+  state.pairing = { value: '', busy: false, message, preview: false };
+  if (location.hash && location.hash !== '#/oversikt') history.replaceState(null, '', '#/oversikt');
   render();
 }
 
@@ -337,8 +289,21 @@ function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if (location.protocol !== 'https:' && !local) return;
+  // Mer → Om states whether this page is controlled by the service worker ("Öppnas utan nät").
+  const note = (changed = false) => {
+    const ready = !!navigator.serviceWorker.controller;
+    if (ready === state.offlineReady && !changed) return;
+    state.offlineReady = ready;
+    if (parseRoute().page === 'mer' && (state.mode === 'demo' || state.mode === 'app')) render({ keepScroll: true });
+  };
+  state.offlineReady = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => note());
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => { /* the app works without it, only not offline */ });
+    navigator.serviceWorker.register('./sw.js').then(() => note(), (err) => {
+      // The app works without it, only not offline. Mer → Om shows the reason.
+      state.swError = String((err && err.message) || err).slice(0, 400);
+      note(true);
+    });
   });
 }
 
@@ -351,25 +316,30 @@ function render(opts = {}) {
   state.lastRoute = route.key;
   const scroll = opts.keepScroll && !routeChanged ? window.scrollY : 0;
 
+  const inApp = state.mode === 'demo' || state.mode === 'app';
   document.body.dataset.mode = state.mode;
-  main.dataset.page = state.mode === 'demo' || state.mode === 'app' ? route.page : 'start';
+  main.dataset.page = inApp ? route.page : 'start';
   renderNotice();
 
-  const inApp = state.mode === 'demo' || state.mode === 'app';
   $('tabs').hidden = !inApp;
   $('refresh').hidden = state.mode !== 'app';
   $('refresh').classList.toggle('busy', state.loading);
   $('refresh').disabled = state.loading;
-  $('top-left').replaceChildren();
 
   if (!inApp) {
     document.body.dataset.section = 'start';
     $('title').textContent = 'Sanka Golf';
     document.title = 'Sanka Golf';
-    main.replaceChildren(...(state.mode === 'login' ? pageLogin() : [h('p', { class: 'quiet center' }, 'Startar …')]));
-    if (state.mode === 'login' && state.login.step === 'code' && !state.login.busy) {
-      const code = $('code');
-      if (code && document.activeElement !== code) code.focus();
+    if (state.mode !== 'koppla') {
+      main.replaceChildren(h('p', { class: 'quiet center' }, 'Startar …'));
+      return;
+    }
+    const hadFocus = document.activeElement && document.activeElement.id === 'code';
+    main.replaceChildren(...pagePair());
+    const field = $('code');
+    if (field && !state.pairing.busy && (hadFocus || state.pairing.message)) {
+      field.focus();
+      try { field.setSelectionRange(field.value.length, field.value.length); } catch (err) { /* fine */ }
     }
     return;
   }
@@ -385,46 +355,56 @@ function render(opts = {}) {
 
   const now = Date.now();
   const content = [];
-  if (state.error) content.push(errorBox());
   if (state.view) {
-    content.push(...page.render(state.view, now, route));
-  } else if (state.loading && !state.model) {
+    content.push(page.render(state.view, now, route));
+  } else if (state.trouble) {
+    // Nothing to show and the server did not give anything: say why, never an empty page.
+    content.push(troubleBox());
+    if (route.page === 'mer') content.push(pageMore(null, now));
+  } else if (state.loading) {
     content.push(h('p', { class: 'quiet center' }, 'Hämtar …'));
-  } else if (!state.error) {
+  } else {
     content.push(route.page === 'mer'
       ? pageMore(null, now)
-      : emptyState('Ingen klocka är kopplad än.', 'När klockan har kopplats till kontot och synkat första gången visas allt här.'));
-  } else if (route.page === 'mer') {
-    content.push(pageMore(null, now));
+      : emptyState('Ingen synk än.', 'Öppna Sanka Golf på klockan och tryck Synka.'));
   }
   main.replaceChildren(...content.flat(Infinity).filter((x) => x instanceof Node));
 
   if (routeChanged) {
     window.scrollTo(0, 0);
-    if (opts.focus !== false && document.activeElement && document.activeElement !== document.body) {
-      main.focus({ preventScroll: true });
-    }
+    if (document.activeElement && document.activeElement !== document.body) main.focus({ preventScroll: true });
   } else {
     window.scrollTo(0, scroll);
   }
 }
 
+/** The line at the very top: "this is an example", or "no contact, showing what was fetched at …". */
 function renderNotice() {
   const box = $('notice');
-  if (state.mode !== 'demo') { box.hidden = true; box.replaceChildren(); return; }
-  box.hidden = false;
-  const text = state.demo === 'qa' ? 'Testdata, inte dina egna slag.' : 'Exempel, inte dina egna slag.';
-  box.replaceChildren(h('p', null, text));
-  if (state.configured) box.append(h('button', { type: 'button', class: 'text-btn', onclick: leaveDemo }, 'Logga in'));
+  box.classList.remove('is-trouble');
+  if (state.mode === 'demo') {
+    box.hidden = false;
+    box.replaceChildren(h('p', null, state.demo === 'qa' ? 'Testdata, inte dina egna slag.' : 'Exempel, inte dina egna slag.'));
+    if (state.configured) box.append(h('button', { type: 'button', class: 'text-btn', onclick: leaveDemo }, 'Stäng exemplet'));
+    return;
+  }
+  if (state.mode === 'app' && state.trouble && state.view && isNum(state.fetchedAt)) {
+    const when = calc.formatWhen(state.fetchedAt, Date.now());
+    const lead = state.trouble.kind === 'offline' ? 'Ingen kontakt.' : state.trouble.text;
+    box.hidden = false;
+    box.classList.add('is-trouble');
+    box.replaceChildren(h('p', { role: 'status' }, icon('warn'), `${lead} Visar det som hämtades ${when}.`));
+    return;
+  }
+  box.hidden = true;
+  box.replaceChildren();
 }
 
-function errorBox() {
-  const e = state.error;
-  const had = state.view && state.loadedAt;
+function troubleBox() {
+  const e = state.trouble;
   return h('section', { class: 'alert', role: 'alert' },
     h('p', { class: 'alert-text' }, icon('warn'), e.text),
-    had ? h('p', { class: 'quiet' }, `Det du ser hämtades ${calc.formatWhen(state.loadedAt, Date.now())}.`) : null,
-    state.resuming ? null : h('button', { type: 'button', class: 'text-btn', onclick: () => retry() }, 'Försök igen'),
+    state.loading ? null : h('button', { type: 'button', class: 'text-btn', onclick: () => load() }, 'Försök igen'),
     e.detail ? h('p', { class: 'detail' }, `Teknisk orsak: ${e.detail}`) : null);
 }
 
@@ -443,6 +423,18 @@ function syncLine(v, now) {
     `Synkad ${calc.formatWhen(v.lastSync, now)}, ${calc.formatAgo(age.ms)}`);
 }
 
+/** Rule 4.3 (contract D5): while a round is on, Klubbor and Träning show this instead of numbers. */
+function heldBack(v, now) {
+  return calc.roundIsOn(v.rounds, now) && !state.showDuringRound;
+}
+
+function roundOnNotice() {
+  return h('section', { class: 'hold' },
+    h('p', { class: 'hold-title' }, 'Rond pågår.'),
+    h('p', { class: 'hold-text' }, TEXT.roundOn),
+    h('button', { type: 'button', class: 'btn', onclick: () => { state.showDuringRound = true; render(); } }, TEXT.showAnyway));
+}
+
 // ---------- Översikt ----------
 
 function pageOverview(v, now) {
@@ -453,7 +445,7 @@ function pageOverview(v, now) {
   return [
     statusBlock(v, now),
     rounds.length
-      ? [dial(rounds[0], now), roundFigures(rounds)]
+      ? [dial(rounds[0], now), roundFigures(rounds, calc.roundIsOn(v.rounds, now))]
       : emptyState('Inga ronder än.', 'Spela en rond med klockan och tryck Synka efteråt.'),
     clubShort(v),
   ];
@@ -513,13 +505,14 @@ function dial(entry, now) {
       h('span', { class: 'dial-date' }, cap(calc.formatDay(id * 1000, now)))));
 }
 
-function roundFigures(rounds) {
+function roundFigures(rounds, roundOn) {
   const st = rounds[0].stats;
   return h('section', { class: 'pair figures', 'aria-label': 'Puttar och antal ronder' },
     h('div', { class: 'cell' },
       h('p', { class: 'label' }, 'Puttar'),
       h('p', { class: 'figure' }, st.putts),
-      h('p', { class: 'quiet' }, `${calc.formatDecimal(st.puttsPerHole, 1)} per hål`)),
+      // An average is something worked out from the round: not while that round is on.
+      roundOn ? null : h('p', { class: 'quiet' }, `${calc.formatDecimal(st.puttsPerHole, 1)} per hål`)),
     h('a', { class: 'cell', href: '#/ronder' },
       h('p', { class: 'label' }, 'Ronder'),
       h('p', { class: 'figure' }, rounds.length),
@@ -625,6 +618,7 @@ function scoreTable(stats, from, to, sumLabel) {
 // ---------- Klubbor ----------
 
 function pageClubs(v, now) {
+  if (heldBack(v, now)) return [roundOnNotice()];
   const clubs = calc.clubTable(v.clubs);
   if (!clubs.length) {
     return [syncLine(v, now), emptyState('Inga mätta slag än.', 'Mät slag med Längd på klockan och tryck Synka.')];
@@ -662,6 +656,7 @@ function pageClubs(v, now) {
 // ---------- Träning ----------
 
 function pageTraining(v, now) {
+  if (heldBack(v, now)) return [roundOnNotice()];
   const coach = calc.coachTable(v.coach);
   const swings = calc.swingList(v.swings && v.swings.rows).reverse(); // newest first
   if (!coach.length && !swings.length) {
@@ -728,91 +723,92 @@ function row(label, value) {
 
 function pageMore(v, now) {
   const out = [];
+  const paired = state.mode === 'app';
 
-  // Account
-  const account = [];
-  if (state.mode === 'demo') {
-    account.push(h('p', null, state.demo === 'qa' ? 'Du ser testdata.' : 'Du ser ett exempel med påhittade slag.'));
-    account.push(state.configured
-      ? h('button', { type: 'button', class: 'btn', onclick: leaveDemo }, 'Logga in')
-      : h('p', { class: 'quiet' }, 'Appen är inte kopplad till någon server än, så det går inte att logga in.'));
-  } else {
-    const email = state.session && state.session.user && state.session.user.email;
-    account.push(h('dl', { class: 'rows' }, row('Inloggad som', email || 'okänd')));
-    account.push(h('button', { type: 'button', class: 'btn', onclick: onSignOut }, 'Logga ut'));
+  // The watch: in place of an account, the app is paired with one watch.
+  const watch = [];
+  if (!paired) {
+    watch.push(h('p', null, state.demo === 'qa' ? 'Du ser testdata.' : 'Du ser ett exempel med påhittade slag.'));
+    watch.push(state.configured
+      ? h('button', { type: 'button', class: 'btn', onclick: leaveDemo }, 'Stäng exemplet')
+      : h('p', { class: 'quiet' }, 'Appen är inte kopplad till någon server än.'));
   }
-  out.push(h('section', { class: 'block' }, h('div', { class: 'block-head' }, h('h2', null, 'Konto')), account));
-
-  // The watch
   if (v) {
     const d = v.device || {};
     const st = v.status || {};
     const seen = calc.toMs(d.last_seen);
+    const name = d.name ? `${d.name} ` : '';
+    watch.push(h('p', { class: paired ? 'paired' : 'quiet' }, `${paired ? 'Kopplad till klockan' : 'Exemplets klocka:'} ${name}(${v.dev})`));
     const rows = [
-      row('Namn', d.name || 'Klocka'),
-      row('Klockans id', v.dev),
       row('Sågs senast', seen !== null ? `${cap(calc.formatWhen(seen, now))}, ${calc.formatAgo(Math.max(0, now - seen))}` : 'Aldrig'),
     ];
     if (v.status) {
       if (isNum(st.battery)) rows.push(row('Batteri vid synk', `${Math.round(st.battery)}\u00a0%`));
-      if (st.app) rows.push(row('Appens version på klockan', String(st.app)));
+      if (st.app) rows.push(row('Klockans app byggd', String(st.app)));
       if (isNum(st.free_bytes)) rows.push(row('Ledigt minne på klockan', calc.formatBytes(st.free_bytes)));
-      if (isNum(st.rec)) rows.push(row('Inspelningar på klockan', String(st.rec)));
+      if (isNum(st.rec)) rows.push(row('Inspelningar sedan appen startade', String(st.rec)));
     }
-    out.push(h('section', { class: 'block' }, h('div', { class: 'block-head' }, h('h2', null, 'Klockan')), h('dl', { class: 'rows' }, rows)));
+    if (paired && isNum(state.fetchedAt)) rows.push(row('Hämtat till telefonen', cap(calc.formatWhen(state.fetchedAt, now))));
+    watch.push(h('dl', { class: 'rows' }, rows));
+  } else if (paired) {
+    watch.push(h('p', { class: 'paired' }, 'Kopplad till en klocka. Inget har hämtats än.'));
+  }
+  if (paired) {
+    watch.push(state.confirmUnpair
+      ? h('div', { class: 'confirm', role: 'group', 'aria-label': 'Koppla från' },
+        h('p', null, 'Koden och allt som appen har sparat på telefonen tas bort. För att koppla igen behövs koden från klockan.'),
+        h('button', { type: 'button', class: 'btn', id: 'unpair-yes', onclick: () => unpair() }, 'Koppla från'),
+        h('button', { type: 'button', class: 'text-btn', onclick: () => { state.confirmUnpair = false; render({ keepScroll: true }); } }, 'Avbryt'))
+      : h('button', { type: 'button', class: 'btn', id: 'unpair', onclick: () => { state.confirmUnpair = true; render({ keepScroll: true }); } }, 'Koppla från'));
+  }
+  out.push(h('section', { class: 'block' }, h('div', { class: 'block-head' }, h('h2', null, 'Klockan')), watch));
 
-    if (v.log.length) {
-      out.push(h('section', { class: 'block' },
-        h('div', { class: 'block-head' }, h('h2', null, 'Senast mottaget')),
-        h('dl', { class: 'rows' }, calc.latestByKind(v.log).map((entry) => row(
-          calc.kindWord(entry.kind), `${cap(calc.formatWhen(entry.ms, now))}`)))));
-    }
-  } else if (state.mode === 'app' && !state.loading) {
-    out.push(h('section', { class: 'block' }, h('div', { class: 'block-head' }, h('h2', null, 'Klockan')),
-      h('p', { class: 'quiet' }, 'Ingen klocka är kopplad till det här kontot än.')));
+  if (v && v.log.length) {
+    out.push(h('section', { class: 'block' },
+      h('div', { class: 'block-head' }, h('h2', null, 'Senast mottaget')),
+      h('dl', { class: 'rows' }, calc.latestByKind(v.log).map((entry) => row(
+        calc.kindWord(entry.kind), cap(calc.formatWhen(entry.ms, now)))))));
   }
 
   // About
+  const offline = !('serviceWorker' in navigator)
+    ? 'nej (webbläsaren kan inte det)'
+    : state.offlineReady ? 'ja' : 'inte än (öppna appen en gång till)';
   out.push(h('section', { class: 'block' },
     h('div', { class: 'block-head' }, h('h2', null, 'Om appen')),
     h('p', null, 'Sanka Golf på telefonen visar det klockan har synkat: ronder, klubblängder och träning. Den ändrar ingenting på klockan.'),
     h('p', { class: 'quiet' }, 'Appen beskriver det som har hänt. Den ger inga råd om spelet.'),
+    h('p', { class: 'rule' }, TEXT.rule),
+    h('p', { id: 'offline-line' }, `Öppnas utan nät: ${offline}`),
+    state.swError && !state.offlineReady ? h('p', { class: 'detail' }, `Teknisk orsak: ${state.swError}`) : null,
     h('dl', { class: 'rows' }, row('Version', APP_VERSION))));
   return out;
 }
 
-// ---------- Logga in ----------
+// ---------- Koppla klockan ----------
 
-function pageLogin() {
-  const L = state.login;
-  const flag = s('svg', { viewBox: '0 0 28 28', class: 'login-mark', 'aria-hidden': 'true' },
+function pagePair() {
+  const P = state.pairing;
+  const flag = s('svg', { viewBox: '0 0 28 28', class: 'setup-mark', 'aria-hidden': 'true' },
     s('path', { d: 'M10 22.5V4' }), s('path', { class: 'fill', d: 'M10 4l11.5 4.2L10 12.4z' }),
     s('ellipse', { cx: '10', cy: '22.5', rx: '7', ry: '2.4' }));
-  const message = L.message ? h('p', { class: 'form-msg', role: 'alert' }, L.message) : null;
-  const example = h('button', { type: 'button', class: 'text-btn', onclick: () => { setDemoParam('normal'); enterDemo('normal'); } }, 'Visa exempel');
-
-  if (L.step === 'code') {
-    return [h('section', { class: 'login' }, flag,
-      h('h2', null, 'Skriv in koden'),
-      h('p', { class: 'quiet' }, `Vi har skickat en kod till ${L.email}. Det kan ta någon minut.`),
-      h('form', { onsubmit: onVerify, novalidate: true },
-        h('label', { for: 'code' }, 'Kod från e-posten'),
-        h('input', { id: 'code', name: 'code', class: 'code-input', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]*', maxlength: '12', required: true, autofocus: true, 'aria-describedby': message ? 'login-msg' : null }),
-        message ? make(message, { id: 'login-msg' }, []) : null,
-        h('button', { type: 'submit', class: 'btn primary', disabled: L.busy }, L.busy ? 'Loggar in …' : 'Logga in')),
-      h('button', { type: 'button', class: 'text-btn', disabled: L.busy, onclick: () => sendCode() }, 'Skicka en ny kod'),
-      h('button', { type: 'button', class: 'text-btn', onclick: () => { state.login = { step: 'email', email: L.email, busy: false, message: null }; render(); } }, 'Byt e-postadress'))];
-  }
-
-  return [h('section', { class: 'login' }, flag,
-    h('h2', null, 'Logga in'),
-    h('p', { class: 'quiet' }, 'Skriv din ', h('span', { class: 'nb' }, 'e-postadress'), '. Du får en kod med ', h('span', { class: 'nb' }, 'e-post'), ' och skriver in den här.'),
-    h('form', { onsubmit: onSendCode, novalidate: true },
-      h('label', { for: 'email' }, 'E-postadress'),
-      h('input', { id: 'email', name: 'email', type: 'email', inputmode: 'email', autocomplete: 'email', autocapitalize: 'none', spellcheck: 'false', required: true, value: L.email || null, 'aria-describedby': message ? 'login-msg' : null }),
-      message ? make(message, { id: 'login-msg' }, []) : null,
-      h('button', { type: 'submit', class: 'btn primary', disabled: L.busy }, L.busy ? 'Skickar …' : 'Skicka kod')),
-    example)];
+  const message = P.message ? h('p', { class: 'form-msg', id: 'pair-msg', role: 'alert' }, P.message) : null;
+  const field = h('input', {
+    id: 'code', name: 'code', class: 'code-input', type: 'text',
+    inputmode: 'text', autocapitalize: 'characters', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false',
+    enterkeyhint: 'go', placeholder: 'XXXX-XXXX-XXXX', value: P.value || null,
+    'aria-describedby': message ? 'pair-help pair-msg' : 'pair-help', oninput: onCodeInput,
+  });
+  field.value = P.value || '';
+  return [h('section', { class: 'setup' }, flag,
+    h('h2', null, 'Koppla klockan'),
+    h('p', { class: 'quiet', id: 'pair-help' }, TEXT.pairHelp),
+    h('form', { onsubmit: onPair, novalidate: true },
+      h('label', { for: 'code' }, 'Kod från klockan'),
+      field,
+      message,
+      h('button', { type: 'submit', class: 'btn primary', disabled: P.busy }, P.busy ? 'Kopplar …' : 'Koppla')),
+    h('button', { type: 'button', class: 'text-btn', onclick: () => { setDemoParam('normal'); enterDemo('normal'); } }, 'Visa exempel'))];
 }
 
 start();
