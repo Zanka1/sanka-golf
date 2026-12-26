@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Lets Chrome on Android apply the phone's own font size setting to the page (sizes here are in rem). -->
+<meta name="text-scale" content="scale">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="Sanka Golf på telefonen: ronder, klubblängder och träning från klockan.">
+<!-- Only this site's own files run here, and data is fetched only from Supabase.
+     With a custom Supabase domain, add it to connect-src. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Sanka Golf</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="app.js"></script>
+</head>
+<body data-section="start" data-mode="start">
+
+<a class="skip" href="#main">Hoppa till innehållet</a>
+
+<div class="notice" id="notice" hidden></div>
+
+<header class="top">
+  <div class="top-side" id="top-left"></div>
+  <h1 class="top-title" id="title">Sanka Golf</h1>
+  <div class="top-side" id="top-right">
+    <button class="icon-btn" id="refresh" type="button" aria-label="Hämta det senaste" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4.2h-4.2"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <p class="quiet center">Startar …</p>
+</main>
+
+<nav class="tabs" id="tabs" aria-label="Sidor" hidden>
+  <a href="#/oversikt" data-tab="oversikt">
+    <svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="8.5"/><path d="M10.5 6V3.5h7V6M10.5 22v2.5h7V22"/><path d="M14 10v4.2l2.8 1.8"/></svg>
+    <span>Översikt</span>
+  </a>
+  <a href="#/ronder" data-tab="ronder">
+    <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M10 22.5V4"/><path class="fill" d="M10 4l11.5 4.2L10 12.4z"/><ellipse cx="10" cy="22.5" rx="7" ry="2.4"/></svg>
+    <span>Ronder</span>
+  </a>
+  <a href="#/klubbor" data-tab="klubbor">
+    <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 21V17.5M4 19.5h20M24 21V17.5"/><path d="M5.5 15.5C7.5 7.5 16.5 5.5 21 13.5"/><circle class="fill" cx="21.6" cy="14.8" r="2.1"/></svg>
+    <span>Klubbor</span>
+  </a>
+  <a href="#/traning" data-tab="traning">
+    <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M19 3.5L8.5 21"/><path class="fill" d="M8.9 20.3c-2.2-1-4.9-.6-5.4 1.2-.4 1.6 1.5 2.6 3.6 2.5 1.6-.1 2.3-1.6 1.8-3.7z"/><circle cx="14.5" cy="22.3" r="1.9"/><path d="M21 9.5c3 2.5 3.4 7 .8 10.6"/></svg>
+    <span>Träning</span>
+  </a>
+  <a href="#/mer" data-tab="mer">
+    <svg viewBox="0 0 28 28" aria-hidden="true"><circle class="fill" cx="6" cy="14" r="2"/><circle class="fill" cx="14" cy="14" r="2"/><circle class="fill" cx="22" cy="14" r="2"/></svg>
+    <span>Mer</span>
+  </a>
+</nav>
+
+<noscript><p class="quiet center">Sanka Golf behöver JavaScript för att visa något.</p></noscript>
+</body>
+</html>

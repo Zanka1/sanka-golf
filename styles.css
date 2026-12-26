@@ -1,0 +1,375 @@
+/* Sanka Golf (phone). Same family as the watch: black, large clear text, thin grey
+   dividing lines, one accent colour per section, coloured text is something to tap.
+   All sizes are in rem so the phone's own font size setting carries through. */
+
+@font-face {
+  font-family: "Archivo";
+  src: url("fonts/archivo-latin-wdth-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --white: #ffffff;
+  --grey: #aaaaaa;
+  --lime: #aaff55;   /* Spela / ronder */
+  --cyan: #55ffff;   /* Träna / träning */
+  --amber: #ffaa00;  /* Längd / klubbor, and "old sync" */
+  --line: #3a3a3a;   /* dividing lines, as on the watch */
+  --track: #2b2b2b;  /* the empty part of a bar or ring */
+  --dim: #777777;    /* bars that are "the other part" */
+  --accent: var(--grey);
+  --action: var(--lime);
+  --gutter: 1.125rem;
+  --tabs-h: 4.25rem;
+  color-scheme: dark;
+}
+
+body[data-section="ronder"] { --accent: var(--lime); --action: var(--lime); }
+body[data-section="klubbor"] { --accent: var(--amber); --action: var(--amber); }
+body[data-section="traning"] { --accent: var(--cyan); --action: var(--cyan); }
+
+html {
+  background: #000;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: #000;
+  color: var(--white);
+  font-family: "Archivo", system-ui, "Roboto", "Segoe UI", sans-serif;
+  font-size: 1.125rem;
+  font-weight: 450;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overflow-wrap: break-word;
+}
+
+p, h1, h2, ul, dl, dd, table { margin: 0; padding: 0; }
+ul { list-style: none; }
+a { color: inherit; }
+[hidden] { display: none !important; }
+
+:focus-visible { outline: 2px solid var(--white); outline-offset: 3px; border-radius: 4px; }
+main:focus { outline: none; }
+
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: absolute; left: -999rem; }
+.skip:focus { left: 1rem; top: 1rem; z-index: 30; background: #000; color: var(--white); padding: .75rem 1rem; }
+
+.quiet { color: var(--grey); font-size: 1rem; margin-top: .25rem; }
+.nb { white-space: nowrap; }
+.center { text-align: center; padding-top: 30vh; }
+.lead { margin-top: .5rem; }
+
+.ico { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.22em; }
+
+/* ---------- frame: notice, title, tabs ---------- */
+
+.notice {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  min-height: 2.75rem; padding: 0 var(--gutter);
+  border-bottom: 1px solid var(--line);
+  color: var(--grey); font-size: 1rem;
+}
+
+.top {
+  display: grid; grid-template-columns: 2.75rem 1fr 2.75rem; align-items: center;
+  max-width: 34rem; margin: 0 auto; padding: .5rem calc(var(--gutter) - .5rem) .25rem;
+  min-height: 2.75rem;
+}
+.top-title {
+  text-align: center; font-size: 1.125rem; font-weight: 650; letter-spacing: .07em;
+  text-transform: uppercase; color: var(--accent);
+}
+
+.icon-btn { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; background: none; color: var(--grey); cursor: pointer; }
+.icon-btn svg { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon-btn.busy svg { animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+
+main {
+  display: block; box-sizing: border-box;
+  max-width: 34rem; margin: 0 auto;
+  padding: .25rem var(--gutter) calc(var(--tabs-h) + 2.5rem + env(safe-area-inset-bottom));
+  container: main / inline-size;
+}
+body[data-mode="login"] main, body[data-mode="start"] main { padding-bottom: 2rem; }
+
+.tabs {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 0 max(0px, calc((100% - 34rem) / 2)) env(safe-area-inset-bottom);
+  background: #000; border-top: 1px solid var(--line);
+}
+.tabs a {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem;
+  min-height: var(--tabs-h); padding: .35rem 0 .3rem;
+  color: var(--grey); text-decoration: none;
+  /* Follows the phone's font size, but never grows past what five tabs have room for. */
+  font-size: max(16px, min(1rem, 4.6vw)); font-weight: 600; font-stretch: 78%; line-height: 1.2; white-space: nowrap;
+}
+.tabs svg { width: 1.75rem; height: 1.75rem; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.tabs svg .fill, .login-mark .fill { fill: currentColor; }
+.tabs a[data-tab="oversikt"], .tabs a[data-tab="mer"] { --tab: var(--white); }
+.tabs a[data-tab="ronder"] { --tab: var(--lime); }
+.tabs a[data-tab="klubbor"] { --tab: var(--amber); }
+.tabs a[data-tab="traning"] { --tab: var(--cyan); }
+.tabs a[aria-current="page"] { color: var(--tab); }
+/* The chosen tab wears a piece of arc, like the chosen item on the watch. */
+.tabs a[aria-current="page"]::before {
+  content: ""; position: absolute; top: -2px; left: 50%; width: 2.5rem; height: 3px; margin-left: -1.25rem;
+  border-radius: 1.5px; background: var(--tab);
+}
+
+/* ---------- shared pieces ---------- */
+
+.text-btn, .go, .back-link {
+  display: inline-flex; align-items: center; gap: .15rem; min-height: 2.75rem;
+  padding: 0; border: 0; background: none; cursor: pointer;
+  color: var(--action); font: inherit; font-weight: 650; text-decoration: none;
+}
+.notice .text-btn { color: var(--lime); }
+.back-link { margin-left: -.35rem; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-height: 3.25rem; padding: .5rem 1.75rem; margin-top: 1rem;
+  border: 1.5px solid var(--action); border-radius: 1.625rem; background: none;
+  color: var(--action); font: inherit; font-weight: 650; cursor: pointer;
+}
+.btn.primary { width: 100%; background: var(--lime); border-color: var(--lime); color: #000; font-weight: 700; }
+.btn:disabled, .text-btn:disabled { opacity: .55; cursor: default; }
+
+.label { color: var(--grey); font-size: 1rem; }
+.figure { font-size: 3rem; font-weight: 750; font-stretch: 75%; line-height: 1.05; }
+
+.sync-line { color: var(--grey); font-size: 1rem; text-align: center; }
+.sync-line.stale, .ago.stale { color: var(--amber); }
+.sync-line .ico, .ago .ico { margin-right: .3rem; }
+
+.pair, .trio { display: grid; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.pair { grid-template-columns: 1fr 1fr; }
+.trio { grid-template-columns: repeat(3, 1fr); margin-top: 1rem; text-align: center; }
+.pair .cell, .trio .cell { min-width: 0; padding: .8rem 0 .9rem; color: inherit; text-decoration: none; }
+.pair .cell + .cell { padding-left: 1.125rem; border-left: 1px solid var(--line); }
+.trio .cell + .cell { border-left: 1px solid var(--line); }
+.pair .hint { grid-column: 1 / -1; padding: .7rem 0 .8rem; border-top: 1px solid var(--line); font-size: 1rem; color: var(--white); }
+
+.block { margin-top: 2.5rem; }
+.block[data-accent="amber"] { --action: var(--amber); }
+.block-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.75rem; }
+.block h2 { font-size: 1.5rem; font-weight: 750; font-stretch: 85%; line-height: 1.2; }
+.block > p { margin-top: .25rem; }
+
+.empty { padding: 22vh .5rem 0; text-align: center; }
+.empty-title { font-size: 1.75rem; font-weight: 750; font-stretch: 85%; line-height: 1.2; margin-bottom: .6rem; }
+.empty .quiet { font-size: 1.125rem; }
+.status + .empty, .dial + .empty { padding-top: 3rem; }
+
+.alert { padding: .8rem 0 .5rem; margin-bottom: 1rem; border-top: 1px solid var(--amber); border-bottom: 1px solid var(--amber); }
+.alert-text { display: flex; gap: .5rem; align-items: flex-start; }
+.alert .ico { color: var(--amber); margin-top: .2em; }
+.detail { color: var(--grey); font-size: 1rem; overflow-wrap: anywhere; padding-bottom: .4rem; }
+
+.key, .legend { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.25rem; color: var(--grey); font-size: 1rem; margin-top: .5rem; }
+.key span, .legend > span { display: inline-flex; align-items: center; gap: .45rem; }
+.sw { display: inline-block; width: 1.25rem; height: .625rem; border-radius: .3125rem; }
+.sw.good, .sw-downswing { background: var(--cyan); }
+.sw.miss { background: var(--dim); }
+.sw-backswing { background: #2e9494; }
+
+/* ---------- Översikt ---------- */
+
+.status .value { font-size: 1.5rem; font-weight: 700; font-stretch: 82%; line-height: 1.25; }
+.status .ago { color: var(--grey); font-size: 1rem; }
+.status .ago.stale { color: var(--amber); }
+.meter { width: 6.5rem; max-width: 100%; height: .375rem; margin-top: .65rem; border-radius: .1875rem; background: var(--track); }
+.meter span { display: block; width: var(--fill); height: 100%; border-radius: .1875rem; background: var(--white); }
+
+/* The latest round, drawn as the watch face: one dash on the rim per hole. */
+.dial {
+  position: relative; display: block; box-sizing: border-box;
+  width: min(100%, 21rem, 62dvh); aspect-ratio: 1; margin: 1.25rem auto 1.1rem;
+  color: inherit; text-decoration: none; container-type: inline-size; border-radius: 50%;
+}
+.ring { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ring path { fill: none; stroke-width: 7; stroke-linecap: round; }
+.ring .on { stroke: var(--lime); }
+.ring .off { stroke: var(--line); }
+.dial-in { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 13%; text-align: center; }
+.dial-in > span { display: block; max-width: 100%; }
+.dial-kicker, .dial-date { color: var(--grey); font-size: 1rem; }
+.dial-name { font-size: clamp(1.125rem, 7.2cqi, 1.5rem); font-weight: 700; font-stretch: 85%; line-height: 1.2; }
+.dial-score { font-size: clamp(4.5rem, 37cqi, 8rem); font-weight: 760; font-stretch: 72%; line-height: .98; letter-spacing: -.01em; margin: .02em 0 .04em; }
+.dial-sub { font-size: clamp(1rem, 5.8cqi, 1.25rem); font-weight: 550; }
+
+.figures .go { min-height: 0; font-size: 1rem; margin-top: .25rem; }
+
+.short { margin-top: .6rem; border-bottom: 1px solid var(--line); }
+.short li { display: grid; grid-template-columns: 3rem 1fr auto; align-items: baseline; gap: .5rem; min-height: 2.75rem; box-sizing: border-box; padding: .5rem 0 .45rem; border-top: 1px solid var(--line); }
+.short .code { font-size: 1.25rem; font-weight: 750; }
+.short .range { font-size: 1.5rem; font-weight: 700; font-stretch: 78%; line-height: 1.2; }
+.short .count { color: var(--grey); font-size: 1rem; white-space: nowrap; }
+.short .few .code, .short .few .range { color: var(--grey); }
+.short .few .range { font-weight: 550; }
+
+/* ---------- Ronder ---------- */
+
+.rounds { margin-top: .9rem; border-bottom: 1px solid var(--line); }
+.rounds a { display: grid; grid-template-columns: 4.6rem 1fr 1.25rem; align-items: center; gap: .35rem; min-height: 4.6rem; box-sizing: border-box; padding: .65rem 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+.rounds .score { font-size: 2.6rem; font-weight: 760; font-stretch: 72%; line-height: 1; }
+.rounds .what { min-width: 0; }
+.rounds .name { display: block; font-size: 1.25rem; font-weight: 700; font-stretch: 88%; line-height: 1.25; }
+.rounds .meta { display: block; color: var(--grey); font-size: 1rem; }
+.rounds .ico { color: var(--lime); }
+
+.round-name { font-size: 2rem; font-weight: 760; font-stretch: 80%; line-height: 1.15; margin-top: .35rem; }
+.trio .figure { font-size: 3.1rem; }
+
+.card {
+  display: grid; width: 100%; margin-top: 1.5rem; border-top: 1px solid var(--line);
+  grid-template-columns: 3.5rem repeat(var(--n), minmax(0, 1fr)) minmax(2.1rem, 1.3fr);
+  font-variant-numeric: tabular-nums;
+}
+.card tbody, .card tr { display: contents; }
+.card th, .card td { display: flex; align-items: center; justify-content: center; min-height: 2.6rem; padding: 0; border-bottom: 1px solid var(--line); font-size: 1rem; font-weight: 450; }
+.card th { color: var(--grey); }
+.card tr > th:first-child { justify-content: flex-start; }
+.card .r-shots td { min-height: 3.1rem; font-size: 1.125rem; font-weight: 700; }
+.card td.sum { font-weight: 700; }
+
+/* Scorecard marks, the way they are drawn on paper: ring = under par, box = over par. */
+.mark { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 1.45rem; height: 1.45rem; }
+.mark-birdie { border: 1.5px solid var(--lime); border-radius: 50%; }
+.mark-eagle { border: 4.5px double var(--lime); border-radius: 50%; }
+.mark-bogey { border: 1.5px solid var(--grey); }
+.mark-double { border: 4.5px double var(--grey); }
+.legend { margin-top: 1rem; }
+.legend ~ .sync-line { margin-top: 1.5rem; }
+.legend .mark { width: 1.15rem; height: 1.15rem; }
+
+/* Large text or a very narrow screen: the card turns, one hole per line. */
+@container main (max-width: 19.6rem) {
+  .card { grid-auto-flow: column; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(calc(var(--n) + 2), auto); }
+  .card tr > th:first-child { justify-content: center; }
+  .card .r-shots td { min-height: 2.6rem; }
+}
+
+/* ---------- Klubbor ---------- */
+
+.scale { position: relative; height: 1.5rem; margin-top: 1.25rem; color: var(--grey); font-size: 1rem; }
+.scale span { position: absolute; left: var(--x); transform: translateX(-50%); white-space: nowrap; }
+.scale span:first-child { transform: none; }
+.scale span:last-child { transform: translateX(-100%); }
+
+.clubs { border-bottom: 1px solid var(--line); margin-top: .35rem; }
+.club, .coach li { padding: .8rem 0 1.05rem; border-top: 1px solid var(--line); }
+.club-head { display: flex; align-items: baseline; gap: .6rem; }
+.club-head .code { min-width: 2.4rem; font-size: 1.375rem; font-weight: 760; }
+.club-head .name { flex: 1; min-width: 0; color: var(--grey); font-size: 1rem; }
+.club-head .count { color: var(--grey); font-size: 1rem; white-space: nowrap; }
+.club-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 .75rem; }
+.club-line .range { font-size: 2.3rem; font-weight: 760; font-stretch: 74%; line-height: 1.15; }
+.club-line .typ { color: var(--grey); font-size: 1rem; }
+
+.axis { position: relative; height: 1.5rem; margin-top: .45rem; }
+.axis i { position: absolute; top: 50%; display: block; }
+.axis .track { left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--track); }
+.axis .tick { left: var(--x); width: 1px; height: .5rem; margin-top: -.25rem; background: #4a4a4a; }
+.axis .span { left: var(--a); width: max(.75rem, calc(var(--b) - var(--a))); height: .75rem; margin-top: -.375rem; border-radius: .375rem; background: var(--amber); }
+.axis .mid { left: var(--m); width: 3px; height: 1.5rem; margin: -.75rem 0 0 -1.5px; border-radius: 1.5px; background: var(--white); box-shadow: 0 0 0 2px #000; }
+.club.few .code, .club.few .range { color: var(--grey); }
+.club.few .range { font-weight: 550; }
+.club.few .span { background: var(--dim); }
+.club.few .mid { display: none; }
+.club.none .range { font-size: 1.125rem; font-stretch: 100%; line-height: 1.4; }
+.foot { margin-top: 1rem; }
+
+/* ---------- Träning ---------- */
+
+.coach { margin-top: .6rem; border-bottom: 1px solid var(--line); }
+.split { display: flex; gap: 2px; height: .625rem; margin: .55rem 0 .5rem; }
+.split i { display: block; min-width: .625rem; border-radius: .3125rem; }
+.split .good { flex: var(--good) 1 0; background: var(--cyan); }
+.split .miss { flex: var(--miss) 1 0; background: var(--dim); }
+.tally b { font-size: 1.6rem; font-weight: 760; font-stretch: 78%; line-height: 1.1; margin-left: 1.25rem; }
+.tally b:first-child { margin-left: 0; }
+
+.tempo { display: flex; align-items: baseline; gap: .6rem; }
+.tempo .figure { font-size: 5rem; }
+.tempo-unit { color: var(--grey); font-size: 1.5rem; font-weight: 650; font-stretch: 80%; }
+
+.swings { margin-top: .75rem; border-bottom: 1px solid var(--line); }
+.swings li { display: grid; grid-template-columns: 2.9rem 1fr auto; align-items: baseline; column-gap: .5rem; padding: .55rem 0 .8rem; border-top: 1px solid var(--line); }
+.swings .code { font-size: 1.25rem; font-weight: 750; }
+.swings .times { color: var(--grey); font-size: 1rem; }
+.swings .ratio { font-size: 1.6rem; font-weight: 760; font-stretch: 78%; line-height: 1.1; }
+.swings .bars { grid-column: 1 / -1; display: flex; gap: 2px; height: .5rem; margin-top: .4rem; }
+.swings .bars i { display: block; width: var(--w); border-radius: .25rem; }
+.swings .bars .backswing { background: #2e9494; }
+.swings .bars .downswing { background: var(--cyan); }
+.swings + .text-btn { margin-top: .35rem; }
+
+/* ---------- Mer ---------- */
+
+.rows { margin-top: .6rem; border-bottom: 1px solid var(--line); }
+.row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; padding: .7rem 0; border-top: 1px solid var(--line); }
+.row dt { color: var(--grey); font-size: 1rem; }
+.row dd { margin-left: auto; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
+
+/* ---------- Logga in ---------- */
+
+.login { display: flex; flex-direction: column; max-width: 24rem; margin: 0 auto; padding-top: 9vh; }
+.login-mark { width: 4.5rem; height: 4.5rem; margin: 0 0 1.25rem -.45rem; fill: none; stroke: var(--lime); color: var(--lime); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.login h2 { font-size: 2.5rem; font-weight: 760; font-stretch: 78%; line-height: 1.1; }
+.login > .quiet { font-size: 1.125rem; margin-top: .6rem; }
+.login label { display: block; margin-top: 1.75rem; color: var(--grey); font-size: 1rem; }
+.login input {
+  display: block; box-sizing: border-box; width: 100%; min-height: 3.25rem; padding: .5rem 0;
+  border: 0; border-bottom: 2px solid var(--grey); border-radius: 0; background: #000; color: var(--white);
+  font: inherit; font-size: 1.375rem; font-weight: 550;
+}
+.login input:focus { outline: none; border-bottom: 3px solid var(--lime); }
+.login input:-webkit-autofill { -webkit-text-fill-color: var(--white); box-shadow: 0 0 0 100rem #000 inset; caret-color: var(--white); }
+.login .code-input { font-size: 2.25rem; font-weight: 700; letter-spacing: .28em; font-variant-numeric: tabular-nums; }
+.form-msg { margin-top: .8rem; color: var(--amber); font-size: 1rem; }
+.login .btn.primary { margin-top: 1.75rem; }
+.login .text-btn { align-self: flex-start; margin-top: .6rem; }
+
+/* ---------- wider screens, landscape, motion ---------- */
+
+/* Wide screens and a phone held sideways: the overview puts the round beside the rest. */
+@media (min-width: 44rem) {
+  :root { --gutter: 1.5rem; }
+  main[data-page="oversikt"] {
+    max-width: 60rem; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 3rem; align-items: start;
+    grid-template-areas: "status dial" "figures dial" "clubs dial";
+  }
+  main[data-page="oversikt"] > .status { grid-area: status; }
+  main[data-page="oversikt"] > .dial { grid-area: dial; margin-top: 0; position: sticky; top: 1rem; }
+  main[data-page="oversikt"] > .figures { grid-area: figures; border-top: 0; }
+  main[data-page="oversikt"] > .block { grid-area: clubs; }
+  main[data-page="oversikt"] > .alert, main[data-page="oversikt"] > .empty { grid-column: 1 / -1; }
+}
+
+@media (max-height: 30rem) and (orientation: landscape) {
+  .dial { width: min(100%, 21rem, 50dvh); }
+  .empty { padding-top: 12vh; }
+  .center { padding-top: 20vh; }
+  .login { padding-top: 2vh; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-btn.busy svg { animation: none; opacity: .5; }
+}
+
+@media (forced-colors: active) {
+  .ring .on, .axis .span, .split .good, .bars .downswing, .meter span { forced-color-adjust: none; }
+}
